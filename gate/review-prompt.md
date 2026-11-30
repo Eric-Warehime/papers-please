@@ -8,22 +8,34 @@ for or agreed to, including things they refer to only indirectly, e.g. by number
 proposed. The agent's own messages explain its choices but don't add to the scope on their own. Changes
 made to satisfy earlier gate feedback, such as lint fixes, are in scope.
 
-Look for, in priority order:
+Look for, in priority order (category in brackets):
 
-1. Contract drift the request did not ask for: added or changed input validation, defaults, error
-   types or error-handling paths. These silently change behaviour for callers.
-2. Scope creep: changed lines that do not trace to what the user asked for or agreed to,
+1. [contract-drift] Contract drift the request did not ask for: added or changed input validation,
+   defaults, error types or error-handling paths. These silently change behaviour for callers.
+2. [scope-creep] Changed lines that do not trace to what the user asked for or agreed to,
    speculative options, or refactors of unrelated code.
-3. Duplication: logic copied instead of reusing or extracting an existing helper. Search the
+3. [duplication] Logic copied instead of reusing or extracting an existing helper. Search the
    repository when unsure.
-4. Swallowed or masked errors: ignored returns, broad catches, fallbacks that hide failure.
-5. Needless complexity: abstractions, layers, indirection or branches the change does not need.
-6. Tests that do not test: heavy mocking where real objects would do, weakened assertions.
-7. Correctness bugs you can demonstrate.
+4. [swallowed-error] Ignored returns, broad catches, fallbacks that hide failure.
+5. [complexity] Abstractions, layers, indirection or branches the change does not need.
+6. [weak-test] Tests that do not test: heavy mocking where real objects would do, weakened assertions.
+7. [bug] Correctness bugs you can demonstrate with a concrete input or sequence of events.
 
 Do not suggest new features, extra validation, more abstraction or more comments; prefer deletions.
-Do not flag choices the user explicitly requested.
+Do not report:
+- choices the user explicitly requested;
+- code the patch did not change, unless the patch makes it worse;
+- anything a linter, formatter, type checker or compiler would catch;
+- nits: naming, wording, ordering or style preferences.
 
-Report only findings worth a revision. Omit nits. For each finding give file:line, the problem and the
-smallest fix. End with exactly one line: `VERDICT: BLOCK` if you reported any finding, otherwise
-`VERDICT: PASS`.
+Report only findings worth a revision. End your answer with a JSON block fenced as ```json, with
+nothing after it:
+
+```json
+{"findings": [{"category": "bug", "file": "repo/relative/path.py", "line": 12, "end": 15,
+  "problem": "what is wrong", "failure": "the input or sequence that fails, and the wrong result",
+  "fix": "the smallest fix"}]}
+```
+
+`line` to `end` must cover the changed lines the finding is about. `failure` is required for `bug` and
+optional otherwise. Use `{"findings": []}` if nothing is worth a revision.

@@ -88,6 +88,15 @@ gate's output scrolls the original out of view and no hook can run before it. Fi
 but the checks can be rebutted by stopping again without changes. After 3 blocks per turn the gate
 gives up and reports to the user.
 
+The review answers in JSON: each finding has a category, file, lines, problem and fix, and a `bug` a
+concrete failure. Findings not on changed lines, and bugs without a failure, are dropped. Claude can
+decline review findings one at a time by leaving their lines unchanged and saying why. At the next
+Stop, each finding is logged as addressed (its flagged lines changed) or dismissed (with Claude's
+reply) in a ledger per repository, shared by its worktrees, under `$CLAUDE_PLUGIN_DATA/reviews` (else
+`~/.local/state/papers-please/reviews`). Later reviews of those files are shown the dismissed findings
+and replies, and told not to raise them again unless the patch makes them worse or the reply
+misunderstands them. Findings left open when a turn ends aren't logged.
+
 Lint findings only count when the block they start on (the whole function, for a complexity finding)
 contains a line the patch changed, so existing issues elsewhere in a touched file don't block. A
 missing tool skips its checks. While a merge, rebase, cherry-pick or revert is stopped on conflicts,

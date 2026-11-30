@@ -150,11 +150,11 @@ def _tests(ctx, files):
         if (ctx.root / "uv.lock").is_file()
         else ctx.tool(_PYTEST)
     )
+    # git ls-files still lists tracked files deleted from the working tree.
+    found = sorted(f for f in found if (ctx.root / f).is_file())
     if not found or not pytest:
         return ""
-    return ctx.quiet(
-        [*pytest, "-q", *sorted(found)], ok=(0, 5)
-    )  # 5: no tests collected
+    return ctx.quiet([*pytest, "-q", *found], ok=(0, 5))  # 5: no tests collected
 
 
 def check(ctx, files):

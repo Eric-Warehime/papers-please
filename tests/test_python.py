@@ -1,3 +1,5 @@
+import subprocess
+
 from papers_please import config, python
 
 
@@ -44,3 +46,15 @@ def test_no_ruff_config(tmp_path, fake_ctx):
         "--config",
         "lint.mccabe.max-complexity = 10",
     ]
+
+
+def test_tests_skip_deleted_test_files(tmp_path, fake_ctx):
+    (tmp_path / "tests").mkdir()
+    for f in ("m.py", "n.py", "tests/test_m.py", "tests/test_n.py"):
+        (tmp_path / f).write_text("")
+    for cmd in (["init", "-q"], ["add", "."]):
+        subprocess.run(["git", *cmd], cwd=tmp_path, check=True)
+    (tmp_path / "tests/test_n.py").unlink()
+    ctx = fake_ctx(tmp_path)
+    python._tests(ctx, ["m.py", "n.py"])
+    assert ctx.call("pytest")[0] == ["pytest", "-q", "tests/test_m.py"]
