@@ -49,7 +49,8 @@ def test_judge(repo, monkeypatch):
         return ("stub", answer) if valid(answer) else (None, "")
 
     monkeypatch.setattr(model, "ask", ask)
-    out = lints.judge(Ctx(repo), ["a.py", "b.go"], [])
+    st = {}
+    out = lints.judge(Ctx(repo), ["a.py", "b.go"], [], st)
     assert (
         "## S1: rule shallow, a.py lines 1-2" in prompts[0]
         and "True when: leaks" in prompts[0]
@@ -57,6 +58,10 @@ def test_judge(repo, monkeypatch):
     assert "Deepen it." not in prompts[0]
     assert "a.py:1: shallow: Deepen it.\n  (stub: helpers leak.)" in out
     assert "b.go" not in out
+    # Declined: only b.go, judged FALSE before, is asked about again.
+    st["declined"] = st.pop("raised")
+    lints.judge(Ctx(repo), ["a.py", "b.go"], [], st)
+    assert "a.py" not in prompts[1] and "b.go" in prompts[1]
 
 
 def test_unknown_key(repo):

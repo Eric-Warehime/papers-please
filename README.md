@@ -85,8 +85,11 @@ gate".
 A failure blocks the stop and feeds the output to Claude, headed by a fix strategy for each kind of
 finding. It also asks Claude to end its next reply with its full summary of the turn, since the
 gate's output scrolls the original out of view and no hook can run before it. Findings of every stage
-but the checks can be rebutted by stopping again without changes. After 3 blocks per turn the gate
-gives up and reports to the user.
+but the checks can be rebutted by stopping again without changes, or one at a time by leaving the
+flagged code unchanged. A finding declined this way isn't raised again for the rest of the session,
+since an agent that declined once will decline again; changing the flagged code lets it come back. A
+repeated review finding is one in the same category whose lines overlap the unchanged code of a
+declined one. After 3 blocks per turn the gate gives up and reports to the user.
 
 The review answers in JSON: each finding has a category, file, lines, problem and fix, and a `bug` a
 concrete failure. Findings not on changed lines, and bugs without a failure, are dropped. Claude can

@@ -10,6 +10,7 @@
 
 A YAML lint with a key outside _KEYS is an error. Findings only count where they overlap changed lines."""
 
+import hashlib
 import json
 import os
 import re
@@ -124,6 +125,16 @@ def _text(x):
     return x if isinstance(x, str) else yaml.safe_dump(x)
 
 
+def _src(ctx, f, s, e):
+    return "\n".join(ctx.changes.source(f)[s - 1 : e])
+
+
+def _key(ctx, sub):
+    """Identifies a subject by its rule and code, so a changed subject is a new one."""
+    lid, _, f, s, e = sub
+    return hashlib.sha256(f"{lid}\n{f}\n{_src(ctx, f, s, e)}".encode()).hexdigest()
+
+
 def _prompt(ctx, subs):
     parts = [_JUDGE_PROMPT]
     for lid, spec in {lid: spec for lid, spec, *_ in subs}.items():
@@ -133,17 +144,22 @@ def _prompt(ctx, subs):
             f"## Rule {lid}\n{spec['ask']}\n\nTrue when: {_text(true)}\n\nFalse when: {_text(false)}\n\n{spec.get('note', '')}"
         )
     for i, (lid, _, f, s, e) in enumerate(subs, 1):
-        src = "\n".join(ctx.changes.source(f)[s - 1 : e])
+        src = _src(ctx, f, s, e)
         if len(src) > _MAX_SUBJECT:
             src = src[:_MAX_SUBJECT] + "\n[truncated; read the file for the rest]"
         parts.append(f"## S{i}: rule {lid}, {f} lines {s}-{e}\n```\n{src}\n```")
     return "\n\n".join(parts)
 
 
-def judge(ctx, files, notices):
-    """Asks the review model each model-judged lint's statement about the subjects the patch touches.
-    Returns the findings for Claude, or ""."""
-    subs = _subjects(ctx, files, notices)
+def judge(ctx, files, notices, st):
+    """Asks the review model each model-judged lint's statement about the subjects the patch touches,
+    except those in the session's `declined` keys. Returns the findings for Claude, or "", and adds the
+    flagged subjects' keys to `raised` (see hook._on_stop)."""
+    subs = [
+        s
+        for s in _subjects(ctx, files, notices)
+        if _key(ctx, s) not in st.get("declined", [])
+    ]
     if not subs:
         return ""
     ids = {f"S{i}" for i in range(1, len(subs) + 1)}
@@ -154,13 +170,18 @@ def judge(ctx, files, notices):
         notices,
     )
     verdicts = {m[0]: m[1:] for m in _VERDICT.findall(out)}
-    hits = [
-        f"{f}:{s}: {lid}: {spec['message'].strip()}\n  ({name}: {verdicts[f'S{i}'][1]})"
-        for i, (lid, spec, f, s, _) in enumerate(subs, 1)
+    flagged = [
+        (i, sub)
+        for i, sub in enumerate(subs, 1)
         if verdicts.get(f"S{i}", ("FALSE",))[0] == "TRUE"
     ]
-    if not hits:
+    if not flagged:
         return ""
+    st["raised"] = st.get("raised", []) + [_key(ctx, sub) for _, sub in flagged]
+    hits = [
+        f"{f}:{s}: {lid}: {spec['message'].strip()}\n  ({name}: {verdicts[f'S{i}'][1]})"
+        for i, (lid, spec, f, s, _) in flagged
+    ]
     return (
         f"Lint findings (judged by {name}). Address them, or if you disagree, leave the code unchanged and "
         "explain why in your reply:\n" + "\n".join(hits)

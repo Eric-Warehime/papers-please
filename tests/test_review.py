@@ -122,3 +122,27 @@ def test_later_reviews_see_what_the_agent_declined(repo, reviewer):
         in reviewer.prompts[1]
     )
     assert "p2" not in reviewer.prompts[1]
+
+
+def test_declined_findings_are_not_raised_again_in_the_session(repo, reviewer):
+    reviewer.findings = [_finding("complexity", 3, "p3")]
+    st = {}
+    review.run(Ctx(repo), "diff", {}, st, [])
+    review.settle(repo, {}, st)
+    (repo / "a.py").write_text("zero\none\nTWO\nTHREE\nfour\n")
+    reviewer.findings = [
+        _finding("complexity", 3, "reworded", end=4),
+        _finding("scope-creep", 4, "other concern"),
+        _finding("complexity", 1, "elsewhere"),
+    ]
+    notices = []
+    out = review.run(Ctx(repo), "diff", {}, st, notices)
+    assert "reworded" not in out and "other concern" in out and "elsewhere" in out
+    assert notices == [
+        "Dropped 1 review finding(s) the agent declined earlier this session."
+    ]
+    # Once its lines change, the concern can be raised again.
+    review.settle(repo, {}, st)
+    (repo / "a.py").write_text("zero\none\nTWO\n3\nfour\n")
+    reviewer.findings = [_finding("complexity", 4, "p3")]
+    assert "p3" in review.run(Ctx(repo), "diff", {}, st, [])

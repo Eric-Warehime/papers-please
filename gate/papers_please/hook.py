@@ -8,9 +8,10 @@ can't fix back to Claude.
 `stop` (Stop) formats every changed file, then checks the patch in four stages: lint suppressions and
 test removals, linters and tests (including custom lints), model-judged lints, then a review by a
 different model. A failing stage exits 2 so Claude keeps working. Findings of every stage but linters
-and tests can be rebutted by stopping again without changing the tree; review findings one at a time, by
-leaving their lines unchanged, which review.settle records for later reviews. After _MAX_ROUNDS blocks in one
-turn the gate lets the turn end and reports what is unresolved to the user.
+and tests can be rebutted by stopping again without changing the tree, or one at a time by leaving the
+flagged code unchanged. A finding so declined isn't raised again in the session (review.settle also records
+review findings for later sessions). After _MAX_ROUNDS blocks in one turn the gate lets the turn end and
+reports what is unresolved to the user.
 """
 
 import hashlib
@@ -98,7 +99,9 @@ def _hinted(output):
     return ("How to fix:\n" + "".join(hints) + "\n" if hints else "") + output
 
 
-def _suppressions(diff):
+def _suppressions(diff, st):
+    """The suppression and test-removal findings, except those in the session's `declined` keys; adds the
+    rest to `raised` (see _on_stop)."""
     lines = [l for l in diff.splitlines() if not l.startswith(("+++", "---"))]
     added = [l[1:].strip() for l in lines if l.startswith("+")]
     removed = [l[1:].strip() for l in lines if l.startswith("-")]
@@ -108,6 +111,8 @@ def _suppressions(diff):
     )
     if lost > 0:
         hits.append(f"{lost} test function(s) removed")
+    hits = [h for h in hits if h not in st.get("declined", [])]
+    st["raised"] = st.get("raised", []) + hits
     if not hits:
         return ""
     return (
@@ -174,8 +179,9 @@ def _on_session(_event, root, _st):
 
 def _on_prompt(event, root, st):
     diff, _ = Changes(root).patch()
-    # Review findings the last turn ended with say nothing about the agent's view of them.
+    # Findings the last turn ended with say nothing about the agent's view of them.
     st.pop("pending", None)
+    st.pop("raised", None)
     st.update(
         turn_start=_digest(diff),
         rounds=0,
@@ -207,6 +213,9 @@ def _on_edit(event, root, _st):
 
 def _on_stop(event, root, st):
     review.settle(root, event, st)
+    # Keys of findings the last Stop blocked on, which embed the flagged code: if it is unchanged, they match
+    # again and so count as declined.
+    st["declined"] = st.get("declined", []) + st.pop("raised", [])
     changes = Changes(root)
     if changes.base is None:
         skipped = "papers-please skipped its checks: a merge, cherry-pick or revert awaits its commit."
@@ -226,9 +235,9 @@ def _on_stop(event, root, st):
     st["waived"] = {h: waived}
     notices = list(filter(None, [note]))
     stages = (
-        ("suppressions", lambda: _suppressions(diff)),
+        ("suppressions", lambda: _suppressions(diff, st)),
         ("checks", lambda: _run_checks(ctx, files)),
-        ("lints", lambda: _guarded(lints.judge, ctx, files, notices)),
+        ("lints", lambda: _guarded(lints.judge, ctx, files, notices, st)),
         ("review", lambda: review.run(ctx, diff, event, st, notices)),
     )
     for stage, run in stages:

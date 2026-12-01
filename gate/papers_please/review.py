@@ -51,28 +51,31 @@ def _pending(root, finding):
     return finding | {"snippet": "\n".join(lines)}
 
 
+def _at(root, d):
+    """The lines that dismissed finding d's snippet spans in its file now, or an empty range if it is gone."""
+    text = "\n".join(_source(root, d["file"]))
+    if not d["snippet"].strip() or (i := text.find(d["snippet"])) < 0:
+        return range(0)
+    start = text.count("\n", 0, i) + 1
+    return range(start, start + d["snippet"].count("\n") + 1)
+
+
 def _resolve(root, findings, reply):
     """Records each pending finding as addressed if its flagged lines have changed since the review, else
-    as dismissed with the agent's reply as the reason."""
+    as dismissed with the agent's reply as the reason. Returns the dismissed findings."""
     path = _path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
+    dismissed = [f for f in findings if _at(root, f)]
     with path.open("a") as out:
         for f in findings:
-            snippet = f.pop("snippet")
-            kept = bool(snippet.strip()) and snippet in "\n".join(
-                _source(root, f["file"])
-            )
-            out.write(
-                json.dumps(
-                    f
-                    | {
-                        "outcome": "dismissed" if kept else "addressed",
-                        "reason": reply[:_MAX_REASON] if kept else "",
-                        "at": int(time.time()),
-                    }
-                )
-                + "\n"
-            )
+            kept = f in dismissed
+            record = {k: v for k, v in f.items() if k != "snippet"} | {
+                "outcome": "dismissed" if kept else "addressed",
+                "reason": reply[:_MAX_REASON] if kept else "",
+                "at": int(time.time()),
+            }
+            out.write(json.dumps(record) + "\n")
+    return dismissed
 
 
 def _dismissed(root, files):
@@ -230,9 +233,22 @@ def _review(root, diff, context, declined, notices):
     return name, (_findings(out, root) if name else [])
 
 
+def _repeats(root, f, dismissed):
+    """Whether finding f raises a category of concern the agent dismissed this session on lines it left
+    unchanged. The reviewer words and bounds a concern differently each time, so this matches it by
+    category and overlap rather than by problem text."""
+    return any(
+        d["file"] == f["file"]
+        and d.get("category") == f.get("category")
+        and set(_at(root, d)) & set(range(f["line"], f["end"] + 1))
+        for d in dismissed
+    )
+
+
 def run(ctx, diff, event, st, notices):
     """Reviews the patch. Returns the findings on changed lines for the agent, or "" on a pass. A bug finding
-    needs a failure scenario. The findings are held in the session state `st` until settle."""
+    needs a failure scenario, and findings repeating one the agent dismissed this session are dropped. The
+    findings are held in the session state `st` until settle."""
     name, found = _review(
         ctx.root,
         diff,
@@ -250,20 +266,28 @@ def run(ctx, diff, event, st, notices):
         notices.append(
             f"Dropped {dropped} review finding(s) on unchanged lines or claiming a bug without a failure."
         )
-    if not kept:
+    fresh = [f for f in kept if not _repeats(ctx.root, f, st.get("dismissed", []))]
+    if repeated := len(kept) - len(fresh):
+        notices.append(
+            f"Dropped {repeated} review finding(s) the agent declined earlier this session."
+        )
+    if not fresh:
         return ""
-    st["pending"] = [_pending(ctx.root, f) for f in kept]
+    st["pending"] = [_pending(ctx.root, f) for f in fresh]
     return (
         f"Code review ({name}) requested changes. Address each finding, or if you disagree with one, leave its "
-        "lines unchanged and say why in your reply; later reviews will see your reasons.\n"
-        + "\n".join(_text(i, f) for i, f in enumerate(kept, 1))
+        "lines unchanged and say why in your reply; it won't be raised again this session.\n"
+        + "\n".join(_text(i, f) for i, f in enumerate(fresh, 1))
     )
 
 
 def settle(root, event, st):
-    """Records in the ledger what the agent did about the findings held by run."""
+    """Records in the ledger what the agent did about the findings held by run, and keeps those it dismissed
+    in `st` for the rest of the session."""
     if pending := st.pop("pending", None):
-        _resolve(root, pending, _last_reply(event))
+        st["dismissed"] = st.get("dismissed", []) + _resolve(
+            root, pending, _last_reply(event)
+        )
 
 
 def _text(i, f):
