@@ -141,14 +141,14 @@ def _poll(cwd):
             ledger["seen"][i["key"]] = h
             ledger["pending"][i["key"]] = i
             new.append(i)
-    _save(path, ledger)
+    _write(path, json.dumps(ledger))
     return n, items, new, path
 
 
-def _save(path, ledger):
-    # Replaced atomically, since pr-watch and pr-feedback may write it at the same time.
+def _write(path, text):
+    # Replaced atomically, since another process may read or write it at the same time.
     tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(ledger))
+    tmp.write_text(text)
     tmp.replace(path)
 
 
@@ -159,9 +159,27 @@ def _summary(items):
     return ", ".join(f"{c} {k}{'s' if c > 1 else ''}" for k, c in counts.items())
 
 
-def _watch(cwd):
+def record_cwd(session, cwd):
+    """Records the session's working directory, called from its hooks, for _cwd."""
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    _write(SCRATCH / f"cwd-{session}", cwd)
+
+
+def _cwd():
+    """The working directory the session's hooks last recorded, or None before they record one. Claude
+    Code starts monitors in the project root, which a session working in a git worktree has left.
+    Outside Claude Code, this process's."""
+    if not (session := os.environ.get("CLAUDE_CODE_SESSION_ID")):
+        return os.getcwd()
+    try:
+        return (SCRATCH / f"cwd-{session}").read_text()
+    except OSError:
+        return None
+
+
+def _watch():
     while True:
-        if (polled := _poll(cwd)) and polled[2]:
+        if (cwd := _cwd()) and (polled := _poll(cwd)) and polled[2]:
             n, _, new, _ = polled
             print(
                 f"PR #{n} has new feedback ({_summary(new)}). "
@@ -181,7 +199,7 @@ def _feedback(cwd):
     open_keys = {i["key"] for i in items}
     pending = [i for k, i in ledger["pending"].items() if k in open_keys]
     ledger["pending"] = {}
-    _save(path, ledger)
+    _write(path, json.dumps(ledger))
     if not pending:
         print(f"PR #{n} has no new feedback.")
         return
@@ -195,4 +213,4 @@ def _feedback(cwd):
 
 
 def main():
-    {"pr-watch": _watch, "pr-feedback": _feedback}[sys.argv[1]](os.getcwd())
+    _watch() if sys.argv[1] == "pr-watch" else _feedback(os.getcwd())

@@ -21,7 +21,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import doctor, languages, lints, review
+from . import doctor, languages, lints, pr, review
 from .changes import Changes
 from .checks import SCRATCH, Ctx, joined
 from .proc import git
@@ -278,6 +278,8 @@ def _digest(text):
 def main():
     event = json.load(sys.stdin)
     cwd = event.get("cwd") or os.getcwd()
+    if "session_id" in event:
+        pr.record_cwd(event["session_id"], cwd)
     top = git(cwd, "rev-parse", "--show-toplevel").strip()
     if not top:
         return

@@ -128,3 +128,15 @@ def test_feedback_resolved_before_shown_is_dropped(monkeypatch, tmp_path, capsys
     pr._feedback(".")
     assert "no new feedback" in capsys.readouterr().out
     assert json.loads((tmp_path / "pr-o-r-7.json").read_text())["pending"] == {}
+
+
+def test_cwd_follows_the_session_into_a_worktree(monkeypatch, tmp_path):
+    monkeypatch.setattr(pr, "SCRATCH", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    assert pr._cwd() == str(tmp_path)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s1")
+    assert pr._cwd() is None
+    pr.record_cwd("s1", "/repo/.claude/worktrees/wt")
+    pr.record_cwd("s2", "/repo")
+    assert pr._cwd() == "/repo/.claude/worktrees/wt"

@@ -163,7 +163,7 @@ wider than its job.
 
 While a session is open, papers-please watches the current branch's GitHub PR through `gh`, once a
 minute (`gate.py pr-watch`, a plugin monitor in Claude Code and a child process of the OpenCode
-plugin). When new feedback arrives, the agent is woken and told to run `/papers-please:pr-feedback`:
+plugin), following the session into a git worktree. When new feedback arrives, the agent is woken and told to run `/papers-please:pr-feedback`:
 
 - **What counts:** unresolved review threads, reviews with a body and PR comments, from the repo's
   owners, members and collaborators, plus threads and reviews from known review bots (Copilot, Codex,

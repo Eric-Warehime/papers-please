@@ -102,7 +102,9 @@ export default Plugin.define({
 
     // Claude Code runs the watcher as a plugin monitor. Here each line it prints goes to the session last prompted,
     // as a synthetic message so the model acts on it; with no session yet, the feedback waits in the PR ledger.
-    const watcher = spawn("sh", [path.join(ROOT, "gate", "run.sh"), "pr-watch"], { cwd, stdio: ["ignore", "pipe", "ignore"] })
+    // Without CLAUDE_CODE_SESSION_ID, inherited when OpenCode runs inside Claude Code, which would make it follow that session.
+    const { CLAUDE_CODE_SESSION_ID: _, ...env } = process.env
+    const watcher = spawn("sh", [path.join(ROOT, "gate", "run.sh"), "pr-watch"], { cwd, env, stdio: ["ignore", "pipe", "ignore"] })
     process.on("exit", () => watcher.kill())
     let buffered = ""
     watcher.stdout.on("data", (chunk) => {
