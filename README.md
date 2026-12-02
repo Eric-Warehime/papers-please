@@ -159,6 +159,20 @@ any other key is reported as a config error.
 [module-is-shallow](gate/lints/module-is-shallow.yml) asks whether a module's public interface is
 wider than its job.
 
+## PR feedback
+
+While a session is open, papers-please watches the current branch's GitHub PR through `gh`, once a
+minute (`gate.py pr-watch`, a plugin monitor in Claude Code and a child process of the OpenCode
+plugin). When new feedback arrives, the agent is woken and told to run `/papers-please:pr-feedback`:
+
+- **What counts:** unresolved review threads, reviews with a body and PR comments, from the repo's
+  owners, members and collaborators, plus threads and reviews from known review bots (Copilot, Codex,
+  Gemini, CodeRabbit, Claude, Greptile, Devin). Failed checks on the PR's head commit count too.
+- **Each item once:** a per-PR ledger in the temp dir records what was seen, by id and text, so an
+  edited comment comes back and a thread resolved before the agent gets to it doesn't.
+- **What the agent does:** checks each item against the code, fixes the valid ones, and reports a
+  reply for each. It doesn't commit, push, reply on GitHub or resolve threads; that's left to you.
+
 ## Not built yet
 
 - A warning when a diff grows past a size budget.

@@ -1,0 +1,3 @@
+[
+  { "name": "pr-feedback", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/gate/run.sh\" pr-watch", "description": "New review feedback on this branch's PR" }
+]

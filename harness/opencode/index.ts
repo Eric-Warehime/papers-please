@@ -64,9 +64,11 @@ export default Plugin.define({
     // The session check runs at a session's first prompt, as Claude Code's SessionStart does at startup. The prompt
     // check records the turn's starting state; the context it returns was already shown as a notice at the last Stop.
     const started = new Set<string>()
+    let latest: string | undefined
     await ctx.session.hook("prompt", async (event) => {
       const { sessionID } = event
       if (await child(sessionID)) return
+      latest = sessionID
       if (!started.has(sessionID)) {
         started.add(sessionID)
         const { message } = await gate(cwd, "session", { session_id: sessionID })
@@ -98,16 +100,33 @@ export default Plugin.define({
       if (message) await notice(event.sessionID, message, code === 2)
     })
 
-    const skill = (await readFile(path.join(ROOT, "skills", "doctor", "SKILL.md"), "utf8")).replace(/^---[\s\S]*?---\n/, "")
-    await ctx.command.transform((editor) =>
-      editor.add({
-        name: `${SOURCE}:doctor`,
-        description: "Check that the tools papers-please needs work, and install the missing ones",
-        execute: async ({ sessionID, prompt, delivery }) => {
-          const text = skill.replaceAll("${CLAUDE_PLUGIN_ROOT}", ROOT).replaceAll("$ARGUMENTS", prompt.text)
-          await ctx.session.prompt({ ...prompt, sessionID, text, delivery })
-        },
-      }),
-    )
+    // Claude Code runs the watcher as a plugin monitor. Here each line it prints goes to the session last prompted,
+    // as a synthetic message so the model acts on it; with no session yet, the feedback waits in the PR ledger.
+    const watcher = spawn("sh", [path.join(ROOT, "gate", "run.sh"), "pr-watch"], { cwd, stdio: ["ignore", "pipe", "ignore"] })
+    process.on("exit", () => watcher.kill())
+    let buffered = ""
+    watcher.stdout.on("data", (chunk) => {
+      const lines = (buffered + chunk).split("\n")
+      buffered = lines.pop()!
+      for (const line of lines) if (line && latest) void notice(latest, line, true)
+    })
+
+    const skills = {
+      doctor: "Check that the tools papers-please needs work, and install the missing ones",
+      "pr-feedback": "Evaluate and address new review feedback on this branch's GitHub PR",
+    }
+    for (const [name, description] of Object.entries(skills)) {
+      const skill = (await readFile(path.join(ROOT, "skills", name, "SKILL.md"), "utf8")).replace(/^---[\s\S]*?---\n/, "")
+      await ctx.command.transform((editor) =>
+        editor.add({
+          name: `${SOURCE}:${name}`,
+          description,
+          execute: async ({ sessionID, prompt, delivery }) => {
+            const text = skill.replaceAll("${CLAUDE_PLUGIN_ROOT}", ROOT).replaceAll("$ARGUMENTS", prompt.text)
+            await ctx.session.prompt({ ...prompt, sessionID, text, delivery })
+          },
+        }),
+      )
+    }
   },
 })

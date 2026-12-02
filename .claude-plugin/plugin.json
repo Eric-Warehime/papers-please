@@ -6,5 +6,6 @@
     "name": "Eric Warehime"
   },
   "license": "MIT",
-  "hooks": "./harness/claude-code/hooks.json"
+  "hooks": "./harness/claude-code/hooks.json",
+  "experimental": { "monitors": "./harness/claude-code/monitors.json" }
 }
